@@ -1,0 +1,4 @@
+/storage/tareas/*
+!/storage/tareas/.gitkeep
+/storage/conversiones/*
+.env
