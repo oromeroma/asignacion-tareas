@@ -126,6 +126,38 @@ class TareaController {
         require __DIR__ . '/../views/empleado/dashboard.php';
     }
 
+    public function empleadosPorArea() {
+        if (!isset($_SESSION['usuario_rol']) || $_SESSION['usuario_rol'] !== 'gerente') {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['error' => 'No autorizado']);
+            exit;
+        }
+
+        $areaParam = $_GET['area_id'] ?? $_GET['id_area'] ?? $_GET['nombre_area'] ?? $_GET['area'] ?? null;
+        if ($areaParam === null || trim((string) $areaParam) === '' || $areaParam === '0') {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([]);
+            exit;
+        }
+
+        $empleados = $this->usuarioModel->obtenerAsignablesPorArea($areaParam);
+        $resultado = [];
+        foreach ($empleados as $emp) {
+            $resultado[] = [
+                'id' => (int) $emp['id'],
+                'nombre' => $emp['nombre'],
+                'rol' => $emp['rol'],
+                'area_id' => (int) $emp['area_id'],
+                'area' => $emp['area'] ?? ''
+            ];
+        }
+
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode($resultado, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     public function crearTarea() {
         if ($_SESSION['usuario_rol'] !== 'gerente') {
             header("Location: index.php?controlador=Auth&accion=login");
@@ -153,14 +185,19 @@ class TareaController {
             $creador_id = $_SESSION['usuario_id'];
             $requisitos = TareaRequisito::normalizarLista((string) ($_POST['requisitos_archivos'] ?? ''));
 
+            $usuarioValido = Seguridad::enteroPositivo($usuario_id) ? $this->usuarioModel->obtenerAsignablePorId($usuario_id) : null;
+
             if (!$titulo || !$descripcion || !$fecha_entrega || !$hora_entrega || !$usuario_id || !$area_id
                 || strlen($titulo) > 150 || !Seguridad::enteroPositivo($usuario_id)
                 || !Seguridad::enteroPositivo($area_id) || !Seguridad::fechaHoraEntregaValida($fecha_entrega, $hora_entrega)
-                || !$this->usuarioModel->obtenerAsignablePorId($usuario_id)
+                || !$usuarioValido
+                || (int) $usuarioValido['area_id'] !== (int) $area_id
                 || !$this->areaModel->obtenerPorId($area_id)) {
                 $error = !Seguridad::fechaHoraEntregaValida($fecha_entrega, $hora_entrega)
                     ? "La fecha y hora de entrega no pueden ser anteriores al momento actual."
-                    : "Todos los campos son obligatorios.";
+                    : ($usuarioValido && (int) $usuarioValido['area_id'] !== (int) $area_id
+                        ? "El empleado seleccionado no pertenece al área asignada."
+                        : "Todos los campos son obligatorios.");
                 $usuarios = $this->usuarioModel->obtenerAsignables();
                 $areas = $this->areaModel->obtenerTodas();
                 require __DIR__ . '/../views/gerente/crear_tarea.php';
@@ -262,14 +299,19 @@ class TareaController {
         $area_id = !empty($_POST['area_id']) ? $_POST['area_id'] : null;
         $requisitos = TareaRequisito::normalizarLista((string) ($_POST['requisitos_archivos'] ?? ''));
 
+        $usuarioValido = Seguridad::enteroPositivo($usuario_id) ? $this->usuarioModel->obtenerAsignablePorId($usuario_id) : null;
+
         if (!Seguridad::enteroPositivo($id) || !$titulo || !$descripcion || !$fecha_entrega || !$hora_entrega || !$usuario_id || !$area_id
             || strlen($titulo) > 150 || !Seguridad::enteroPositivo($usuario_id)
             || !Seguridad::enteroPositivo($area_id) || !Seguridad::fechaHoraEntregaValida($fecha_entrega, $hora_entrega)
-            || !$this->usuarioModel->obtenerAsignablePorId($usuario_id)
+            || !$usuarioValido
+            || (int) $usuarioValido['area_id'] !== (int) $area_id
             || !$this->areaModel->obtenerPorId($area_id)) {
             $error = !Seguridad::fechaHoraEntregaValida($fecha_entrega, $hora_entrega)
                 ? "La fecha y hora de entrega no pueden ser anteriores al momento actual."
-                : "Todos los campos son obligatorios.";
+                : ($usuarioValido && (int) $usuarioValido['area_id'] !== (int) $area_id
+                    ? "El empleado seleccionado no pertenece al área asignada."
+                    : "Todos los campos son obligatorios.");
             $tarea = $this->tareaModel->obtenerPorId($id);
             $usuarios = $this->usuarioModel->obtenerAsignables();
             $areas = $this->areaModel->obtenerTodas();

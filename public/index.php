@@ -7,7 +7,7 @@ Seguridad::iniciarSesion();
 $controladoresPermitidos = ['Auth', 'Tarea', 'Usuario', 'Historial', 'Archivo'];
 $accionesPermitidas = [
     'Auth' => ['login', 'logout'],
-    'Tarea' => ['panelGerente', 'panelEmpleado', 'crearTarea', 'guardarTarea', 'verHistorial', 'editarTarea', 'guardarEdicionGerente', 'eliminarTarea', 'tareasEliminadas', 'verTareaEliminada'],
+    'Tarea' => ['panelGerente', 'panelEmpleado', 'crearTarea', 'guardarTarea', 'verHistorial', 'editarTarea', 'guardarEdicionGerente', 'eliminarTarea', 'tareasEliminadas', 'verTareaEliminada', 'empleadosPorArea'],
     'Usuario' => ['listarUsuarios', 'crearUsuario', 'guardarUsuario', 'editarUsuario', 'actualizarUsuario', 'eliminarUsuario'],
     'Historial' => ['verHistorial'],
     'Archivo' => ['verTareaArchivos', 'subirArchivos', 'verArchivo', 'descargarArchivo', 'eliminarArchivo', 'convertirArchivo', 'previsualizarTemporalDocx']

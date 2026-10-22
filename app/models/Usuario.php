@@ -46,6 +46,36 @@ class Usuario {
         return $stmt->fetchAll();
     }
 
+    public function obtenerAsignablesPorArea($areaParam) {
+        if (is_numeric($areaParam) && (int) $areaParam > 0) {
+            $sql = "SELECT u.id, u.nombre, u.email, u.rol, u.area_id, a.nombre as area
+                FROM $this->tabla u
+                LEFT JOIN areas a ON u.area_id = a.id
+                WHERE u.rol = 'empleado' AND (u.area_id = :area_id OR a.nombre = :area_nombre)
+                ORDER BY u.nombre";
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([
+                'area_id' => (int) $areaParam,
+                'area_nombre' => (string) $areaParam
+            ]);
+            return $stmt->fetchAll();
+        }
+
+        $nombre = trim((string) $areaParam);
+        if ($nombre === '') {
+            return [];
+        }
+
+        $sql = "SELECT u.id, u.nombre, u.email, u.rol, u.area_id, a.nombre as area
+            FROM $this->tabla u
+            LEFT JOIN areas a ON u.area_id = a.id
+            WHERE u.rol = 'empleado' AND LOWER(a.nombre) = LOWER(:area_nombre)
+            ORDER BY u.nombre";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(['area_nombre' => $nombre]);
+        return $stmt->fetchAll();
+    }
+
     public function obtenerAsignablePorId($id) {
         $sql = "SELECT id, nombre, email, rol, area_id
             FROM $this->tabla

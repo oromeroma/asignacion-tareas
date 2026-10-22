@@ -59,18 +59,30 @@
                 <select class="form-select" id="area_id" name="area_id" required>
                     <option value="">Seleccione un área</option>
                     <?php foreach ($areas as $area): ?>
-                        <option value="<?= $area['id'] ?>" <?= ($tarea['area_id'] ?? '') == $area['id'] ? 'selected' : '' ?>><?= htmlspecialchars($area['nombre']) ?></option>
+                        <option value="<?= $area['id'] ?>" data-nombre="<?= htmlspecialchars($area['nombre']) ?>" data-area-id="<?= $area['id'] ?>" <?= ($tarea['area_id'] ?? '') == $area['id'] ? 'selected' : '' ?>><?= htmlspecialchars($area['nombre']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="mb-3">
                 <label for="usuario_id" class="form-label">Asignar Empleado</label>
-                <select class="form-select" id="usuario_id" name="usuario_id" required>
+                <select class="form-select" id="usuario_id" name="usuario_id" required data-selected-id="<?= htmlspecialchars((string) ($tarea['usuario_id'] ?? '')) ?>">
                     <option value="">Seleccione un usuario</option>
                     <?php foreach ($usuarios as $usuario): ?>
-                        <option value="<?= $usuario['id'] ?>" <?= ($tarea['usuario_id'] ?? '') == $usuario['id'] ? 'selected' : '' ?>><?= htmlspecialchars($usuario['nombre']) ?> (<?= htmlspecialchars(ucfirst($usuario['rol'])) ?>)</option>
+                        <option value="<?= $usuario['id'] ?>" data-area-id="<?= $usuario['area_id'] ?>" data-area-nombre="<?= htmlspecialchars($usuario['area'] ?? '') ?>" <?= ($tarea['usuario_id'] ?? '') == $usuario['id'] ? 'selected' : '' ?>><?= htmlspecialchars($usuario['nombre']) ?> (<?= htmlspecialchars(ucfirst($usuario['rol'])) ?>)</option>
                     <?php endforeach; ?>
                 </select>
+                <div class="form-text text-muted" id="usuario_id_ayuda">Seleccione un área para ver los empleados disponibles.</div>
+                <script id="catalogo-empleados" type="application/json">
+                <?= json_encode(array_map(function($u) {
+                    return [
+                        'id' => (int) $u['id'],
+                        'nombre' => $u['nombre'],
+                        'rol' => ucfirst($u['rol']),
+                        'area_id' => (int) $u['area_id'],
+                        'area_nombre' => $u['area'] ?? ''
+                    ];
+                }, $usuarios), JSON_UNESCAPED_UNICODE) ?>
+                </script>
             </div>
             <div class="mb-3">
                 <label for="archivos_tarea" class="form-label">Agregar archivos a la tarea</label>
@@ -137,7 +149,7 @@
         </form>
         <script src="assets/js/vendor/jszip.min.js"></script>
         <script src="assets/js/vendor/docx-preview.min.js"></script>
-        <script src="assets/js/validar.js"></script>
+        <script src="assets/js/validar.js?v=4"></script>
         <script src="assets/js/previsualizar-archivos.js?v=3"></script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
     </div>
