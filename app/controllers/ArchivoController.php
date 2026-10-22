@@ -297,7 +297,13 @@ class ArchivoController {
         $tiposVisualizables = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'];
 
         if ($mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || $extension === 'docx') {
+            $pdfConversion = $this->generarConversionArchivo($archivo, 'pdf');
+            if ($pdfConversion !== false && file_exists($pdfConversion['ruta'])) {
+                $this->servirArchivo($pdfConversion['ruta'], $pdfConversion['nombre'], 'application/pdf', 'inline', $pdfConversion['temporal']);
+                return;
+            }
             $this->mostrarVistaPreviaDocx($archivo);
+            return;
         }
 
         if (!in_array($mime, $tiposVisualizables, true)) {
@@ -305,6 +311,42 @@ class ArchivoController {
         }
 
         $this->servirArchivo($archivo['ruta'], $archivo['nombre_original'], $mime, 'inline');
+    }
+
+    public function previsualizarTemporalDocx() {
+        if (Seguridad::metodoSolicitud() !== 'POST') {
+            http_response_code(405);
+            exit('Método no permitido.');
+        }
+
+        if (empty($_FILES['archivo_docx']) || $_FILES['archivo_docx']['error'] !== UPLOAD_ERR_OK) {
+            http_response_code(400);
+            exit('No se recibió un archivo válido.');
+        }
+
+        $tmpFile = $_FILES['archivo_docx']['tmp_name'];
+        $origName = $_FILES['archivo_docx']['name'] ?? 'documento.docx';
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+
+        if ($ext !== 'docx') {
+            http_response_code(400);
+            exit('Solo se admiten documentos .docx para previsualización.');
+        }
+
+        $falsoArchivo = [
+            'ruta' => $tmpFile,
+            'nombre_original' => $origName,
+            'extension_original' => 'docx',
+            'mime_type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        ];
+
+        $conversion = $this->generarConversionArchivo($falsoArchivo, 'pdf');
+        if ($conversion === false || !file_exists($conversion['ruta'])) {
+            http_response_code(503);
+            exit('No hay convertidor disponible en el servidor.');
+        }
+
+        $this->servirArchivo($conversion['ruta'], $conversion['nombre'], 'application/pdf', 'inline', $conversion['temporal']);
     }
 
     public function descargarArchivo() {
@@ -478,11 +520,6 @@ class ArchivoController {
     }
 
     private function generarConversionArchivo($archivo, $formatoSolicitado) {
-        $soffice = $this->obtenerConvertidor();
-        if (!$soffice) {
-            return false;
-        }
-
         $formatoDestino = strtolower($formatoSolicitado);
         $permitidos = ['pdf' => 'pdf', 'doc' => 'doc', 'docx' => 'docx'];
         if (!isset($permitidos[$formatoDestino])) {
@@ -510,24 +547,80 @@ class ArchivoController {
             $this->eliminarArchivoTemporal($archivoTemporal);
             return false;
         }
-        $comando = '"' . $soffice . '" --headless --nologo --convert-to ' . escapeshellarg($formatoDestino) . ' --outdir ' . escapeshellarg($carpeta) . ' ' . escapeshellarg($archivoTemporal) . ' 2>&1';
-        exec($comando, $salidaComando, $codigoSalida);
 
+        $soffice = $this->obtenerConvertidor();
         $rutaDestino = $carpeta . '/' . pathinfo($archivoTemporal, PATHINFO_FILENAME) . '.' . $formatoDestino;
-        if ($codigoSalida !== 0 || !file_exists($rutaDestino)) {
-            $this->eliminarArchivoTemporal($archivoTemporal);
-            $this->eliminarArchivoTemporal($rutaDestino);
-            error_log('La conversión de archivo falló: ' . implode("\n", $salidaComando));
-            return false;
+
+        if ($soffice) {
+            $comando = '"' . $soffice . '" --headless --nologo --convert-to ' . escapeshellarg($formatoDestino) . ' --outdir ' . escapeshellarg($carpeta) . ' ' . escapeshellarg($archivoTemporal) . ' 2>&1';
+            exec($comando, $salidaComando, $codigoSalida);
+            if ($codigoSalida === 0 && file_exists($rutaDestino)) {
+                $this->eliminarArchivoTemporal($archivoTemporal);
+                $mimeDestino = $formatoDestino === 'pdf' ? 'application/pdf' : ($formatoDestino === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword');
+                $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.' . $formatoDestino;
+                return ['ruta' => $rutaDestino, 'mime' => $mimeDestino, 'nombre' => $nombreDestino, 'temporal' => true];
+            }
+            error_log('La conversión con LibreOffice falló: ' . implode("\n", $salidaComando));
+        }
+
+        // Si LibreOffice no está disponible o falló, y el objetivo es PDF desde Word, usar Word COM en Windows
+        if ($formatoDestino === 'pdf' && in_array($origenExt, ['docx', 'doc'], true) && PHP_OS_FAMILY === 'Windows') {
+            if ($this->convertirDocxAPdfWord($archivoTemporal, $rutaDestino)) {
+                $this->eliminarArchivoTemporal($archivoTemporal);
+                $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.pdf';
+                return ['ruta' => $rutaDestino, 'mime' => 'application/pdf', 'nombre' => $nombreDestino, 'temporal' => true];
+            }
         }
 
         $this->eliminarArchivoTemporal($archivoTemporal);
-        $mimeDestino = $formatoDestino === 'pdf' ? 'application/pdf' : ($formatoDestino === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword');
-        $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.' . $formatoDestino;
-        return ['ruta' => $rutaDestino, 'mime' => $mimeDestino, 'nombre' => $nombreDestino, 'temporal' => true];
+        $this->eliminarArchivoTemporal($rutaDestino);
+        return false;
+    }
+
+    private function convertirDocxAPdfWord(string $origen, string $destino): bool {
+        if (PHP_OS_FAMILY !== 'Windows') {
+            return false;
+        }
+
+        if (class_exists('COM')) {
+            try {
+                $word = new COM('Word.Application');
+                $word->Visible = false;
+                $word->DisplayAlerts = 0;
+                $doc = $word->Documents->Open($origen, false, true);
+                $doc->SaveAs($destino, 17); // 17 = wdFormatPDF
+                $doc->Close(false);
+                $word->Quit();
+                if (file_exists($destino) && filesize($destino) > 0) {
+                    return true;
+                }
+            } catch (Throwable $e) {
+                error_log('Error en conversión COM Word directo: ' . $e->getMessage());
+            }
+        }
+
+        $psOrigen = str_replace("'", "''", $origen);
+        $psDestino = str_replace("'", "''", $destino);
+        $script = "\$w = New-Object -ComObject Word.Application; \$w.Visible = \$false; \$w.DisplayAlerts = 0; \$d = \$w.Documents.Open('$psOrigen', \$false, \$true); \$d.SaveAs([ref]'$psDestino', [ref]17); \$d.Close(\$false); \$w.Quit(); [System.Runtime.InteropServices.Marshal]::ReleaseComObject(\$w) | Out-Null;";
+        $encodedCommand = base64_encode(mb_convert_encoding($script, 'UTF-16LE', 'UTF-8'));
+        $cmd = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' . $encodedCommand;
+        exec($cmd, $salida, $codigo);
+        return ($codigo === 0 && file_exists($destino) && filesize($destino) > 0);
     }
 
     private function obtenerConvertidor() {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $rutasWindows = [
+                'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+                'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe',
+            ];
+            foreach ($rutasWindows as $ruta) {
+                if (is_file($ruta)) {
+                    return $ruta;
+                }
+            }
+        }
+
         $candidatos = ['soffice', 'libreoffice', 'unoconv'];
         foreach ($candidatos as $candidato) {
             $comando = PHP_OS_FAMILY === 'Windows' ? 'where ' . $candidato . ' 2>nul' : 'command -v ' . $candidato . ' 2>/dev/null';

@@ -156,6 +156,56 @@
             preview.appendChild(text);
         };
 
+        const ensureDocxViewerLoaded = async function () {
+            if (window.JSZip && window.docx && typeof window.docx.renderAsync === 'function') {
+                return true;
+            }
+
+            const loadScript = function (src) {
+                return new Promise(function (resolve, reject) {
+                    const existing = document.querySelector('script[src="' + src + '"]');
+                    if (existing) {
+                        if (existing.dataset.loaded === 'true') {
+                            resolve();
+                            return;
+                        }
+                        existing.addEventListener('load', function () {
+                            existing.dataset.loaded = 'true';
+                            resolve();
+                        });
+                        existing.addEventListener('error', reject);
+                        return;
+                    }
+                    const script = document.createElement('script');
+                    script.src = src;
+                    script.async = false;
+                    script.onload = function () {
+                        script.dataset.loaded = 'true';
+                        resolve();
+                    };
+                    script.onerror = reject;
+                    document.head.appendChild(script);
+                });
+            };
+
+            try {
+                if (!window.JSZip) {
+                    await loadScript('assets/js/vendor/jszip.min.js').catch(function () {
+                        return loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+                    });
+                }
+                if (!window.docx || typeof window.docx.renderAsync !== 'function') {
+                    await loadScript('assets/js/vendor/docx-preview.min.js').catch(function () {
+                        return loadScript('https://cdn.jsdelivr.net/npm/docx-preview@0.4.1/dist/docx-preview.min.js');
+                    });
+                }
+                return Boolean(window.JSZip && window.docx && typeof window.docx.renderAsync === 'function');
+            } catch (err) {
+                console.error('Error cargando dependencias de docx-preview:', err);
+                return false;
+            }
+        };
+
         const renderPreview = async function (item, index) {
             const file = item.file;
             const extension = getExtension(file);
@@ -194,8 +244,147 @@
                 return;
             }
 
-            if (extension === 'docx' || extension === 'doc') {
-                setPreviewMessage('Este archivo Word se conserva en su formato original y se enviará tal cual al servidor. No se convertirá a HTML ni se reescribirá el contenido.');
+            if (extension === 'docx') {
+                const loadingDiv = document.createElement('div');
+                loadingDiv.className = 'd-flex flex-column align-items-center justify-content-center p-5 text-muted';
+                loadingDiv.innerHTML = '<div class="spinner-border text-primary mb-3" role="status"><span class="visually-hidden">Cargando...</span></div><div class="fw-semibold">Cargando vista previa fiel del documento Word...</div><div class="small text-secondary mt-1">Preservando logotipos, formas, cuadros de texto y formato original</div>';
+                preview.replaceChildren(loadingDiv);
+
+                // 1. Estrategia Principal: Previsualización de alta fidelidad vía conversión temporal a PDF en backend
+                let pdfGenerado = false;
+                try {
+                    const formData = new FormData();
+                    formData.append('archivo_docx', file);
+
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 7000);
+
+                    const resp = await fetch('index.php?controlador=Archivo&accion=previsualizarTemporalDocx', {
+                        method: 'POST',
+                        body: formData,
+                        signal: controller.signal
+                    });
+                    clearTimeout(timeoutId);
+
+                    const contentType = resp.headers.get('content-type') || '';
+                    if (resp.ok && contentType.includes('application/pdf')) {
+                        const pdfBlob = await resp.blob();
+
+                        if (selectedFiles[activeFileIndex] !== item) {
+                            return;
+                        }
+
+                        const pdfUrl = URL.createObjectURL(pdfBlob);
+                        activeBlobUrls.push(pdfUrl);
+
+                        const frame = document.createElement('iframe');
+                        frame.className = 'w-100 border-0 flex-grow-1';
+                        frame.style.height = '68vh';
+                        frame.style.minHeight = '480px';
+                        frame.style.borderRadius = '8px';
+                        frame.title = 'Vista previa fiel de ' + file.name;
+                        frame.src = pdfUrl;
+
+                        preview.replaceChildren(frame);
+                        confirmButton.disabled = false;
+                        pdfGenerado = true;
+                        return;
+                    }
+                } catch (backendError) {
+                    // Si el backend no tiene convertidor o hay timeout, se procede inmediatamente al visor cliente
+                    console.info('Conversión en backend no disponible o tardía, procediendo con visor en cliente:', backendError.message);
+                }
+
+                if (selectedFiles[activeFileIndex] !== item) {
+                    return;
+                }
+
+                // 2. Estrategia Alternativa / Respaldo: Visor en cliente con docx-preview aislado en iframe
+                try {
+                    const viewerReady = await ensureDocxViewerLoaded();
+                    if (!viewerReady || !window.docx || typeof window.docx.renderAsync !== 'function') {
+                        throw new Error('No se pudo inicializar el visor de Word.');
+                    }
+
+                    const arrayBuffer = await file.arrayBuffer();
+
+                    if (selectedFiles[activeFileIndex] !== item) {
+                        return;
+                    }
+
+                    // Aislamiento completo de estilos mediante iframe para evitar interferencias de Bootstrap y reglas CSS globales
+                    const iframe = document.createElement('iframe');
+                    iframe.className = 'w-100 border-0';
+                    iframe.style.height = '68vh';
+                    iframe.style.minHeight = '480px';
+                    iframe.style.borderRadius = '8px';
+                    iframe.title = 'Vista previa de ' + file.name;
+
+                    preview.replaceChildren(iframe);
+
+                    const doc = iframe.contentDocument || iframe.contentWindow.document;
+                    doc.open();
+                    doc.write('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Vista previa</title><style>' +
+                        'html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; background-color: #525659; overflow-x: auto; overflow-y: auto; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }' +
+                        'body { display: flex; flex-direction: column; align-items: center; padding: 24px 16px; box-sizing: border-box; }' +
+                        '#docx-render-target { display: flex; flex-direction: column; align-items: center; width: 100%; }' +
+                        '.docx-wrapper { background: transparent !important; padding: 0 !important; display: flex; flex-direction: column; align-items: center; gap: 20px; width: 100%; }' +
+                        '.docx-wrapper > section.docx { background: #ffffff !important; box-shadow: 0 4px 18px rgba(0,0,0,0.35) !important; margin-bottom: 0 !important; box-sizing: border-box; }' +
+                        '</style></head><body><div id="docx-render-target"></div></body></html>');
+                    doc.close();
+
+                    const renderTarget = doc.getElementById('docx-render-target');
+                    const styleTarget = doc.head;
+
+                    await window.docx.renderAsync(arrayBuffer, renderTarget, styleTarget, {
+                        className: 'docx',
+                        inWrapper: true,
+                        ignoreWidth: false,
+                        ignoreHeight: false,
+                        ignoreFonts: false,
+                        breakPages: true,
+                        ignoreLastRenderedPageBreak: false,
+                        experimental: true, // Soporte de drawings, VML y formas avanzadas
+                        renderDrawings: true, // Elementos de dibujado y formas
+                        trimXmlDeclaration: true,
+                        renderHeaders: true, // Renderizado fiel de logotipos y encabezados
+                        renderFooters: true, // Renderizado fiel de pie de página
+                        renderFootnotes: true,
+                        renderEndnotes: true,
+                        useBase64URL: true, // Base64 URLs para imágenes y dibujos incrustados
+                        renderChanges: false,
+                        renderComments: false,
+                        renderAltChunks: true,
+                        debug: false
+                    });
+
+                    if (selectedFiles[activeFileIndex] !== item) {
+                        return;
+                    }
+
+                    confirmButton.disabled = false;
+                    return;
+                } catch (error) {
+                    console.error('Error en vista previa docx:', error);
+                    if (selectedFiles[activeFileIndex] === item) {
+                        preview.replaceChildren();
+                        const alertBox = document.createElement('div');
+                        alertBox.className = 'alert alert-warning m-3';
+                        alertBox.role = 'alert';
+                        alertBox.innerHTML = '<h6 class="alert-heading fw-bold mb-1">Aviso de previsualización</h6><p class="mb-0">No fue posible generar la vista previa fiel de este documento Word (puede estar protegido o dañado). Puedes confirmar la subida para que el archivo se guarde intacto en su formato original en el servidor.</p>';
+                        preview.appendChild(alertBox);
+                        confirmButton.disabled = false;
+                    }
+                    return;
+                }
+            }
+
+            if (extension === 'doc') {
+                preview.replaceChildren();
+                const infoBox = document.createElement('div');
+                infoBox.className = 'p-4 text-center text-muted';
+                infoBox.innerHTML = '<div class="mb-2"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="currentColor" class="bi bi-file-earmark-word text-primary" viewBox="0 0 16 16"><path d="M5.485 6.879a.5.5 0 1 0-.97.242l1.5 6a.5.5 0 0 0 .967.01L8 9.402l1.018 3.73a.5.5 0 0 0 .967-.01l1.5-6a.5.5 0 0 0-.97-.242l-1.036 4.144-.997-3.655a.5.5 0 0 0-.964 0l-.997 3.655L5.485 6.88z"/><path d="M14 14V4.5L9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2zM9.5 3A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5v2z"/></svg></div><p class="mb-1 fw-semibold">Documento Word (.doc)</p><p class="small mb-0">La previsualización interactiva con fidelidad visual está disponible para documentos modernos (.docx). Este archivo se conservará y subirá intacto en su formato original.</p>';
+                preview.appendChild(infoBox);
                 confirmButton.disabled = false;
                 return;
             }

@@ -46,4 +46,6 @@
     </div>
 </div>
 
-<script src="assets/js/previsualizar-archivos.js?v=2"></script>
+<script src="assets/js/vendor/jszip.min.js"></script>
+<script src="assets/js/vendor/docx-preview.min.js"></script>
+<script src="assets/js/previsualizar-archivos.js?v=3"></script>

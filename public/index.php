@@ -10,7 +10,7 @@ $accionesPermitidas = [
     'Tarea' => ['panelGerente', 'panelEmpleado', 'crearTarea', 'guardarTarea', 'verHistorial', 'editarTarea', 'guardarEdicionGerente', 'eliminarTarea', 'tareasEliminadas', 'verTareaEliminada'],
     'Usuario' => ['listarUsuarios', 'crearUsuario', 'guardarUsuario', 'editarUsuario', 'actualizarUsuario', 'eliminarUsuario'],
     'Historial' => ['verHistorial'],
-    'Archivo' => ['verTareaArchivos', 'subirArchivos', 'verArchivo', 'descargarArchivo', 'eliminarArchivo', 'convertirArchivo']
+    'Archivo' => ['verTareaArchivos', 'subirArchivos', 'verArchivo', 'descargarArchivo', 'eliminarArchivo', 'convertirArchivo', 'previsualizarTemporalDocx']
 ];
 
 // 2. Obtener y validar el controlador. Si no es válido, se usa 'Auth' por defecto.

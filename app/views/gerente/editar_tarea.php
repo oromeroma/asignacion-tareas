@@ -135,8 +135,10 @@
                 <a href="index.php?controlador=Tarea&accion=panelGerente" class="btn btn-secondary">Cancelar</a>
             </div>
         </form>
+        <script src="assets/js/vendor/jszip.min.js"></script>
+        <script src="assets/js/vendor/docx-preview.min.js"></script>
         <script src="assets/js/validar.js"></script>
-        <script src="assets/js/previsualizar-archivos.js?v=2"></script>
+        <script src="assets/js/previsualizar-archivos.js?v=3"></script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
     </div>
 </body>
