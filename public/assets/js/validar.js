@@ -38,7 +38,16 @@
                 const password = formLogin.password ? formLogin.password.value.trim() : '';
                 if (!email || !password) {
                     e.preventDefault();
-                    alert('Por favor ingrese correo y contraseña.');
+                    if (window.Swal) {
+                        window.Swal.fire({
+                            icon: 'warning',
+                            title: 'Atención',
+                            text: 'Por favor ingrese correo y contraseña.',
+                            confirmButtonColor: '#0d6efd'
+                        });
+                    } else {
+                        alert('Por favor ingrese correo y contraseña.');
+                    }
                 }
             });
         }
@@ -50,11 +59,19 @@
         ].filter(Boolean);
 
         formulariosTarea.forEach(function (formularioTarea) {
+            const esEdicion = formularioTarea.id === 'formEditarTarea';
             const campoFecha = formularioTarea.fecha_entrega;
             const campoHora = formularioTarea.hora_entrega;
+            const fechaOriginal = campoFecha ? (campoFecha.dataset.fechaOriginal || '') : '';
+            const horaOriginal = campoHora ? (campoHora.dataset.horaOriginal || '') : '';
 
+            const ahoraInicial = obtenerFechaHoraAplicacion();
             if (campoFecha) {
-                campoFecha.min = obtenerFechaHoraAplicacion().fecha;
+                if (esEdicion && fechaOriginal && fechaOriginal < ahoraInicial.fecha) {
+                    campoFecha.min = fechaOriginal;
+                } else {
+                    campoFecha.min = ahoraInicial.fecha;
+                }
             }
 
             const actualizarMinimoHora = function (ahora) {
@@ -63,7 +80,11 @@
                 }
                 ahora = ahora || obtenerFechaHoraAplicacion();
                 if (campoFecha && campoFecha.value === ahora.fecha) {
-                    campoHora.min = ahora.hora.slice(0, 5);
+                    if (esEdicion && campoFecha.value === fechaOriginal && horaOriginal && horaOriginal < ahora.hora.slice(0, 5)) {
+                        campoHora.min = horaOriginal;
+                    } else {
+                        campoHora.min = ahora.hora.slice(0, 5);
+                    }
                 } else {
                     campoHora.min = '00:00';
                 }
@@ -190,7 +211,6 @@
                         campoUsuario.appendChild(opt);
                     });
 
-                    // Si hay un solo empleado en el área (como Mashua en TI) y no había preselección, se autoselecciona
                     if (empleadosFiltrados.length === 1 && !seleccionado) {
                         campoUsuario.selectedIndex = 1;
                     }
@@ -226,53 +246,343 @@
                 }
             }
 
-            // 3. Validación de Envío de Formulario
-            formularioTarea.addEventListener('submit', function (e) {
+            // 3. Validación y Envío Asíncrono de Formulario (AJAX / Fetch)
+            formularioTarea.addEventListener('submit', async function (e) {
+                e.preventDefault();
+
+                console.log('[ICG Tareas] Interceptando envío de formulario:', formularioTarea.id || 'formularioTarea');
+
+                const alertaUI = formularioTarea.querySelector('[data-alert-container]') || document.getElementById('alerta-formulario');
+                const mostrarAlerta = function (mensaje, tipo) {
+                    tipo = tipo || 'danger';
+                    if (alertaUI) {
+                        alertaUI.className = 'alert alert-' + tipo + ' mb-3';
+                        alertaUI.textContent = mensaje;
+                        alertaUI.classList.remove('d-none');
+                        alertaUI.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                    if (window.Swal) {
+                        window.Swal.fire({
+                            icon: tipo === 'success' ? 'success' : 'error',
+                            title: tipo === 'success' ? '¡Éxito!' : 'Atención',
+                            text: mensaje,
+                            confirmButtonColor: '#0d6efd',
+                            timer: tipo === 'success' ? 2000 : undefined
+                        });
+                    } else if (!alertaUI) {
+                        alert(mensaje);
+                    }
+                };
+                const ocultarAlerta = function () {
+                    if (alertaUI) {
+                        alertaUI.textContent = '';
+                        alertaUI.classList.add('d-none');
+                    }
+                };
+
+                ocultarAlerta();
+
+                // Validación de campos
+                const tituloVal = (formularioTarea.titulo ? formularioTarea.titulo.value : '').trim();
+                const descVal = (formularioTarea.descripcion ? formularioTarea.descripcion.value : '').trim();
                 const fechaIngresada = campoFecha ? campoFecha.value : '';
                 const horaIngresada = campoHora ? campoHora.value : '';
                 const horaNormalizada = horaIngresada && horaIngresada.length === 5 ? `${horaIngresada}:00` : horaIngresada;
                 const fechaHoraIngresada = fechaIngresada && horaNormalizada ? `${fechaIngresada}T${horaNormalizada}` : null;
                 const ahora = obtenerFechaHoraAplicacion();
-
-                if (campoFecha) {
-                    campoFecha.min = ahora.fecha;
-                }
-                actualizarMinimoHora(ahora);
-
                 const areaVal = (campoArea ? campoArea.value : '').trim();
                 const usuarioVal = (campoUsuario ? campoUsuario.value : '').trim();
 
-                if (
-                    !formularioTarea.titulo.value.trim() ||
-                    !formularioTarea.descripcion.value.trim() ||
-                    !fechaIngresada ||
-                    !horaIngresada ||
-                    !areaVal ||
-                    areaVal === '0' ||
-                    !usuarioVal ||
-                    usuarioVal === '0' ||
-                    (fechaHoraIngresada && fechaHoraIngresada < ahora.fechaHora)
-                ) {
-                    e.preventDefault();
-                    if (fechaHoraIngresada && fechaHoraIngresada < ahora.fechaHora) {
-                        alert('La fecha y hora de entrega no pueden ser anteriores al momento actual.');
-                        return;
+                if (campoFecha) {
+                    if (esEdicion && fechaOriginal && fechaOriginal < ahora.fecha) {
+                        campoFecha.min = fechaOriginal;
+                    } else {
+                        campoFecha.min = ahora.fecha;
                     }
-                    if (!areaVal || areaVal === '0') {
-                        alert('Por favor seleccione un área.');
-                        if (campoArea) {
-                            campoArea.focus();
+                }
+                actualizarMinimoHora(ahora);
+
+                if (!tituloVal) {
+                    mostrarAlerta('Por favor ingrese el título de la tarea.');
+                    if (formularioTarea.titulo) formularioTarea.titulo.focus();
+                    return;
+                }
+
+                if (tituloVal.length > 150) {
+                    mostrarAlerta('El título de la tarea no puede superar los 150 caracteres.');
+                    if (formularioTarea.titulo) formularioTarea.titulo.focus();
+                    return;
+                }
+
+                if (!descVal) {
+                    mostrarAlerta('Por favor ingrese la descripción de la tarea.');
+                    if (formularioTarea.descripcion) formularioTarea.descripcion.focus();
+                    return;
+                }
+
+                if (!fechaIngresada || !horaIngresada) {
+                    mostrarAlerta('Por favor defina la fecha y hora de entrega.');
+                    if (campoFecha) campoFecha.focus();
+                    return;
+                }
+
+                const fechaHoraModificada = !esEdicion || (fechaIngresada !== fechaOriginal || (horaOriginal && horaIngresada !== horaOriginal));
+                if (fechaHoraModificada && fechaHoraIngresada && fechaHoraIngresada < ahora.fechaHora) {
+                    mostrarAlerta('La fecha y hora de entrega no pueden ser anteriores al momento actual.');
+                    if (campoFecha) campoFecha.focus();
+                    return;
+                }
+
+                if (!areaVal || areaVal === '0') {
+                    mostrarAlerta('Por favor seleccione un área.');
+                    if (campoArea) campoArea.focus();
+                    return;
+                }
+
+                if (!usuarioVal || usuarioVal === '0') {
+                    mostrarAlerta('Por favor seleccione un empleado asignado.');
+                    if (campoUsuario && !campoUsuario.disabled) campoUsuario.focus();
+                    return;
+                }
+
+                // Preparación de datos y botón de envío
+                const botonSubmit = formularioTarea.querySelector('button[type="submit"]');
+                const textoOriginalBoton = botonSubmit ? botonSubmit.innerHTML : 'Guardar';
+
+                if (botonSubmit) {
+                    botonSubmit.disabled = true;
+                    botonSubmit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Guardando…';
+                }
+
+                const formData = new FormData(formularioTarea);
+                formData.append('ajax', '1');
+
+                const resumenEnvio = {
+                    action: formularioTarea.action,
+                    titulo: tituloVal,
+                    area_id: areaVal,
+                    usuario_id: usuarioVal,
+                    fecha_entrega: fechaIngresada,
+                    hora_entrega: horaIngresada,
+                    requisitos: formularioTarea.requisitos_archivos ? formularioTarea.requisitos_archivos.value : '',
+                    archivos: (formData.getAll('archivos[]') || []).map(function (f) {
+                        return f instanceof File ? f.name : String(f);
+                    })
+                };
+                console.log('[ICG Tareas] Enviando solicitud al servidor:', resumenEnvio);
+
+                try {
+                    const respuesta = await fetch(formularioTarea.action, {
+                        method: 'POST',
+                        body: formData,
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json'
                         }
+                    });
+
+                    console.log('[ICG Tareas] Estado de respuesta HTTP:', respuesta.status, respuesta.statusText);
+
+                    const textoRespuesta = await respuesta.text();
+                    let datos = null;
+                    try {
+                        datos = JSON.parse(textoRespuesta);
+                    } catch (e) {
+                        console.warn('[ICG Tareas] La respuesta no fue un JSON válido:', textoRespuesta);
+                    }
+
+                    console.log('[ICG Tareas] Datos procesados del servidor:', datos);
+
+                    if (datos && (datos.status === 'success' || datos.ok === true)) {
+                        mostrarAlerta(datos.message || 'Tarea procesada exitosamente.', 'success');
+                        setTimeout(function () {
+                            window.location.href = datos.redirect || 'index.php?controlador=Tarea&accion=panelGerente&success=' + encodeURIComponent(datos.message || 'Tarea guardada');
+                        }, 700);
                         return;
                     }
-                    if (!usuarioVal || usuarioVal === '0') {
-                        alert('Por favor seleccione un empleado válido para el área asignada.');
-                        if (campoUsuario && !campoUsuario.disabled) {
-                            campoUsuario.focus();
+
+                    const mensajeError = (datos && (datos.message || datos.error))
+                        ? (datos.message || datos.error)
+                        : (textoRespuesta && textoRespuesta.length < 200 ? textoRespuesta : 'No se pudo guardar la tarea. Verifique los datos ingresados.');
+
+                    console.error('[ICG Tareas] Error reportado por el servidor:', mensajeError);
+                    mostrarAlerta(mensajeError, 'danger');
+
+                } catch (errorRed) {
+                    console.error('[ICG Tareas] Error en la petición de red (fetch):', errorRed);
+                    mostrarAlerta('Error de comunicación con el servidor. Verifique que Apache y MySQL estén en ejecución en XAMPP.', 'danger');
+                } finally {
+                    if (botonSubmit) {
+                        botonSubmit.disabled = false;
+                        botonSubmit.innerHTML = textoOriginalBoton;
+                    }
+                }
+            });
+        });
+
+        // 4. Eliminación asíncrona de archivos individuales en Vista Editar Tarea
+        document.addEventListener('click', async function (e) {
+            const btnEliminar = e.target.closest('.btn-eliminar-archivo-tarea');
+            if (!btnEliminar) return;
+
+            e.preventDefault();
+            const id = btnEliminar.dataset.id;
+            const nombre = btnEliminar.dataset.nombre || 'este archivo';
+            const csrf = btnEliminar.dataset.csrf || (document.querySelector('input[name="csrf_token"]') ? document.querySelector('input[name="csrf_token"]').value : '');
+
+            const ejecutarEliminacion = async function () {
+                btnEliminar.disabled = true;
+                const itemDom = document.getElementById('archivo-item-' + id);
+                if (itemDom) {
+                    itemDom.style.opacity = '0.5';
+                }
+
+                try {
+                    const formData = new FormData();
+                    formData.append('id', id);
+                    formData.append('csrf_token', csrf);
+                    formData.append('ajax', '1');
+
+                    const respuesta = await fetch('index.php?controlador=Archivo&accion=eliminarArchivo', {
+                        method: 'POST',
+                        body: formData,
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json'
                         }
-                        return;
+                    });
+
+                    const texto = await respuesta.text();
+                    let datos = null;
+                    try {
+                        datos = JSON.parse(texto);
+                    } catch (err) {}
+
+                    if (datos && (datos.status === 'success' || datos.ok === true)) {
+                        if (itemDom) {
+                            itemDom.remove();
+                        }
+                        const lista = document.getElementById('lista-archivos-asociados');
+                        if (lista && lista.children.length === 0) {
+                            const seccion = document.getElementById('seccion-archivos-asociados');
+                            if (seccion) seccion.remove();
+                        }
+                        if (window.Swal) {
+                            window.Swal.fire({
+                                icon: 'success',
+                                title: 'Archivo eliminado',
+                                text: datos.message || 'El archivo ha sido eliminado y desvinculado permanentemente.',
+                                timer: 2000,
+                                showConfirmButton: false
+                            });
+                        } else {
+                            alert(datos.message || 'Archivo eliminado correctamente.');
+                        }
+                    } else {
+                        if (itemDom) itemDom.style.opacity = '1';
+                        btnEliminar.disabled = false;
+                        const errorMsg = (datos && (datos.message || datos.error)) || 'No se pudo eliminar el archivo.';
+                        if (window.Swal) {
+                            window.Swal.fire({ icon: 'error', title: 'Error', text: errorMsg });
+                        } else {
+                            alert(errorMsg);
+                        }
                     }
-                    alert('Por favor complete todos los campos de la tarea.');
+                } catch (err) {
+                    if (itemDom) itemDom.style.opacity = '1';
+                    btnEliminar.disabled = false;
+                    console.error('Error al eliminar archivo:', err);
+                    if (window.Swal) {
+                        window.Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo conectar con el servidor para eliminar el archivo.' });
+                    } else {
+                        alert('Error de conexión con el servidor.');
+                    }
+                }
+            };
+
+            if (window.Swal) {
+                const res = await window.Swal.fire({
+                    title: '¿Eliminar archivo?',
+                    text: `¿Estás seguro de que deseas eliminar permanentemente "${nombre}"? Se eliminará físicamente del servidor.`,
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#dc3545',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Sí, eliminar',
+                    cancelButtonText: 'Cancelar'
+                });
+                if (res.isConfirmed) {
+                    await ejecutarEliminacion();
+                }
+            } else {
+                if (confirm(`¿Estás seguro de que deseas eliminar permanentemente "${nombre}"?`)) {
+                    await ejecutarEliminacion();
+                }
+            }
+        });
+
+        // 5. Confirmación con SweetAlert2 para eliminación de tareas en Dashboard
+        document.addEventListener('submit', function (e) {
+            const formEliminar = e.target.closest('.form-eliminar-tarea');
+            if (!formEliminar) return;
+
+            if (formEliminar.dataset.confirmado === 'true') {
+                return; // Ya confirmado por SweetAlert
+            }
+
+            if (!window.Swal) {
+                return; // Dejar que el confirm() nativo se ejecute
+            }
+
+            e.preventDefault();
+            const titulo = formEliminar.dataset.tareaTitulo || 'esta tarea';
+
+            window.Swal.fire({
+                title: '¿Eliminar tarea?',
+                text: `¿Estás seguro de que deseas eliminar permanentemente "${titulo}"? Se eliminarán la tarea y todos sus archivos físicos asociados del servidor.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, eliminar permanentemente',
+                cancelButtonText: 'Cancelar'
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    formEliminar.dataset.confirmado = 'true';
+                    formEliminar.submit();
+                }
+            });
+        });
+
+        // 6. Confirmación con SweetAlert2 para eliminación de archivos en lista compartida
+        document.addEventListener('submit', function (e) {
+            const formEliminar = e.target.closest('.form-eliminar-archivo');
+            if (!formEliminar) return;
+
+            if (formEliminar.dataset.confirmado === 'true') {
+                return; // Ya confirmado
+            }
+
+            if (!window.Swal) {
+                return; // Dejar que el confirm() nativo se ejecute
+            }
+
+            e.preventDefault();
+            const nombre = formEliminar.dataset.nombre || 'este archivo';
+
+            window.Swal.fire({
+                title: '¿Eliminar archivo?',
+                text: `¿Estás seguro de que deseas eliminar "${nombre}"? El archivo se desvinculará y se eliminará físicamente del servidor.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, eliminar',
+                cancelButtonText: 'Cancelar'
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    formEliminar.dataset.confirmado = 'true';
+                    formEliminar.submit();
                 }
             });
         });

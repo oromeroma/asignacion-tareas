@@ -23,27 +23,28 @@
 
         <form action="index.php?controlador=Tarea&accion=guardarTarea" method="POST" id="formCrearTarea" class="needs-validation" enctype="multipart/form-data" data-file-upload-form novalidate>
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(Seguridad::tokenCSRF(), ENT_QUOTES, 'UTF-8') ?>">
+            <div id="alerta-formulario" class="alert d-none" role="alert" data-alert-container></div>
             <div class="mb-3">
                 <label for="titulo" class="form-label">Título</label>
-                <input type="text" class="form-control" id="titulo" name="titulo" required maxlength="150">
+                <input type="text" class="form-control" id="titulo" name="titulo" value="<?= htmlspecialchars($_POST['titulo'] ?? '', ENT_QUOTES, 'UTF-8') ?>" required maxlength="150">
             </div>
             <div class="mb-3">
                 <label for="descripcion" class="form-label">Descripción</label>
-                <textarea name="descripcion" class="form-control" id="descripcion" rows="4" required></textarea>
+                <textarea name="descripcion" class="form-control" id="descripcion" rows="4" required><?= htmlspecialchars($_POST['descripcion'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
             </div>
             <div class="row g-3 mb-3">
                 <div class="col-md-6">
                     <label for="fecha_entrega" class="form-label">Fecha de Entrega</label>
-                    <input type="date" class="form-control" id="fecha_entrega" name="fecha_entrega" required>
+                    <input type="date" class="form-control" id="fecha_entrega" name="fecha_entrega" value="<?= htmlspecialchars($_POST['fecha_entrega'] ?? '', ENT_QUOTES, 'UTF-8') ?>" required>
                 </div>
                 <div class="col-md-6">
                     <label for="hora_entrega" class="form-label">Hora de Entrega</label>
-                    <input type="time" class="form-control" id="hora_entrega" name="hora_entrega" required step="60">
+                    <input type="time" class="form-control" id="hora_entrega" name="hora_entrega" value="<?= htmlspecialchars($_POST['hora_entrega'] ?? '', ENT_QUOTES, 'UTF-8') ?>" required step="60">
                 </div>
             </div>
             <div class="mb-3">
                 <label for="requisitos_archivos" class="form-label">Archivos requeridos para completar la tarea (uno por línea)</label>
-                <textarea class="form-control" id="requisitos_archivos" name="requisitos_archivos" rows="4" placeholder="Ejemplo: Informe Word&#10;Informe PDF&#10;Evidencias"></textarea>
+                <textarea class="form-control" id="requisitos_archivos" name="requisitos_archivos" rows="4" placeholder="Ejemplo: Informe Word&#10;Informe PDF&#10;Evidencias"><?= htmlspecialchars($_POST['requisitos_archivos'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
                 <div class="form-text">Si este campo queda vacío, la tarea se considera sin requisitos de archivo y se marcará como completada automáticamente.</div>
             </div>
             <div class="mb-3">
@@ -51,13 +52,13 @@
                 <select class="form-select" id="area_id" name="area_id" required>
                     <option value="">Seleccione un área</option>
                     <?php foreach ($areas as $area): ?>
-                        <option value="<?= $area['id'] ?>" data-nombre="<?= htmlspecialchars($area['nombre']) ?>" data-area-id="<?= $area['id'] ?>"><?= htmlspecialchars($area['nombre']) ?></option>
+                        <option value="<?= $area['id'] ?>" data-nombre="<?= htmlspecialchars($area['nombre']) ?>" data-area-id="<?= $area['id'] ?>" <?= (isset($_POST['area_id']) && (string)$_POST['area_id'] === (string)$area['id']) ? 'selected' : '' ?>><?= htmlspecialchars($area['nombre']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="mb-3">
                 <label for="usuario_id" class="form-label">Asignar Empleado</label>
-                <select class="form-select" id="usuario_id" name="usuario_id" required disabled>
+                <select class="form-select" id="usuario_id" name="usuario_id" required disabled data-selected-id="<?= htmlspecialchars((string)($_POST['usuario_id'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                     <option value="">Seleccione primero un área</option>
                     <?php foreach ($usuarios as $usuario): ?>
                         <option value="<?= $usuario['id'] ?>" data-area-id="<?= $usuario['area_id'] ?>" data-area-nombre="<?= htmlspecialchars($usuario['area'] ?? '') ?>"><?= htmlspecialchars($usuario['nombre']) ?> (<?= htmlspecialchars(ucfirst($usuario['rol'])) ?>)</option>
@@ -112,15 +113,13 @@
             </div>
 
             <div class="form-actions">
-                <button type="submit" class="btn btn-success">Crear Tarea</button>
+                <button type="submit" id="btnCrearTarea" class="btn btn-success">Crear Tarea</button>
                 <a href="index.php?controlador=Tarea&accion=panelGerente" class="btn btn-secondary">Cancelar</a>
             </div>
         </form>
-        <script src="assets/js/vendor/jszip.min.js"></script>
-        <script src="assets/js/vendor/docx-preview.min.js"></script>
-        <script src="assets/js/validar.js?v=4"></script>
-        <script src="assets/js/previsualizar-archivos.js?v=3"></script>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+        <script src="assets/js/previsualizar-archivos.js?v=7"></script>
+        <script src="assets/js/validar.js?v=7"></script>
     </div>
 </body>
 </html>

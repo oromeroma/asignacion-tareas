@@ -1,8 +1,9 @@
-<?php 
-require_once __DIR__ . '/../../models/Seguridad.php'; 
-Seguridad::iniciarSesion(); 
-$urlVolver = ($_SESSION['usuario_rol'] === 'gerente') 
-    ? 'index.php?controlador=Tarea&accion=panelGerente' 
+<?php
+require_once __DIR__ . '/../../models/Seguridad.php';
+Seguridad::iniciarSesion();
+
+$urlVolver = ($_SESSION['usuario_rol'] ?? '') === 'gerente'
+    ? 'index.php?controlador=Tarea&accion=panelGerente'
     : 'index.php?controlador=Tarea&accion=panelEmpleado';
 ?>
 <!DOCTYPE html>
@@ -10,13 +11,13 @@ $urlVolver = ($_SESSION['usuario_rol'] === 'gerente')
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Archivos de Tarea - ICG Tareas</title>
+    <title>Archivos de la tarea - ICG Tareas</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
     <link rel="stylesheet" href="assets/css/icg-theme.css">
 </head>
 <body class="app-body">
     <?php include __DIR__ . '/navbar.php'; ?>
-    <div class="container mt-4 page-shell">
+    <div class="container mt-4 pb-4 page-shell">
         <div class="page-header">
             <div class="page-header__title">
                 <h2>Archivos de la tarea</h2>
@@ -28,10 +29,10 @@ $urlVolver = ($_SESSION['usuario_rol'] === 'gerente')
         </div>
 
         <?php if (!empty($_GET['success'])): ?>
-            <div class="alert alert-success"><?= htmlspecialchars($_GET['success']) ?></div>
+            <div class="alert alert-success alert-dismissible fade show"><?= htmlspecialchars($_GET['success']) ?><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>
         <?php endif; ?>
         <?php if (!empty($_GET['error'])): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($_GET['error']) ?></div>
+            <div class="alert alert-danger alert-dismissible fade show"><?= htmlspecialchars($_GET['error']) ?><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>
         <?php endif; ?>
 
         <div class="card mb-4">
@@ -49,10 +50,10 @@ $urlVolver = ($_SESSION['usuario_rol'] === 'gerente')
                     <p class="text-muted mb-0">Aún no hay archivos asociados a esta tarea.</p>
                 <?php else: ?>
                     <div class="table-responsive">
-                        <table class="table table-striped table-hover">
+                        <table class="table table-striped align-middle">
                             <thead>
                                 <tr>
-                                    <th>Nombre</th>
+                                    <th>Archivo</th>
                                     <th>Subido por</th>
                                     <th>Tipo</th>
                                     <th>Tamaño</th>
@@ -76,7 +77,7 @@ $urlVolver = ($_SESSION['usuario_rol'] === 'gerente')
                                             <a href="index.php?controlador=Archivo&accion=descargarArchivo&id=<?= (int) $archivo['id'] ?>&formato=original" class="btn btn-sm btn-outline-secondary">Descargar</a>
                                             <a href="index.php?controlador=Archivo&accion=descargarArchivo&id=<?= (int) $archivo['id'] ?>&formato=pdf" class="btn btn-sm btn-outline-info">PDF</a>
                                             <a href="index.php?controlador=Archivo&accion=descargarArchivo&id=<?= (int) $archivo['id'] ?>&formato=docx" class="btn btn-sm btn-outline-dark">DOCX</a>
-                                            <form action="index.php?controlador=Archivo&accion=eliminarArchivo" method="POST" class="d-inline" onsubmit="return confirm('¿Deseas eliminar este archivo?');">
+                                            <form action="index.php?controlador=Archivo&accion=eliminarArchivo" method="POST" class="d-inline form-eliminar-archivo" data-nombre="<?= htmlspecialchars($archivo['nombre_original'], ENT_QUOTES, 'UTF-8') ?>" onsubmit="return confirm('¿Deseas eliminar este archivo? Se desvinculará y eliminará físicamente del servidor.');">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(Seguridad::tokenCSRF(), ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="id" value="<?= (int) $archivo['id'] ?>">
                                                 <button type="submit" class="btn btn-sm btn-danger">Eliminar</button>
@@ -92,5 +93,7 @@ $urlVolver = ($_SESSION['usuario_rol'] === 'gerente')
         </div>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="assets/js/validar.js?v=7"></script>
 </body>
 </html>

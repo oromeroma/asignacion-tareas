@@ -27,6 +27,12 @@ class ArchivoController {
 
     private function validarSesion() {
         if (!isset($_SESSION['usuario_id'])) {
+            if (isset($_GET['accion']) && $_GET['accion'] === 'previsualizarTemporalDocx') {
+                http_response_code(401);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['error' => 'Sesión no iniciada o expirada.']);
+                exit;
+            }
             header('Location: index.php?controlador=Auth&accion=login');
             exit;
         }
@@ -403,26 +409,53 @@ class ArchivoController {
     }
 
     public function eliminarArchivo() {
+        $esAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+            || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
+            || (isset($_POST['ajax']) && (string)$_POST['ajax'] === '1');
+
         if (Seguridad::metodoSolicitud() !== 'POST') {
             header('Allow: POST');
             http_response_code(405);
+            if ($esAjax) {
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => 'Método no permitido.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             exit('Método no permitido.');
         }
 
         Seguridad::validarCSRF();
         $id = $_POST['id'] ?? null;
         if (!Seguridad::enteroPositivo($id)) {
+            if ($esAjax) {
+                http_response_code(400);
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => 'ID de archivo no válido.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             http_response_code(400);
             exit('ID de archivo no válido.');
         }
 
         $archivo = $this->archivoModel->obtenerPorId($id);
         if (!$archivo || !$this->usuarioPuedeGestionarTarea($archivo['tarea_id'])) {
+            if ($esAjax) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => 'No autorizado para gestionar este archivo.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             http_response_code(403);
             exit('No autorizado.');
         }
 
         if ($_SESSION['usuario_rol'] === 'empleado' && (int) $archivo['usuario_id'] !== (int) $_SESSION['usuario_id']) {
+            if ($esAjax) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => 'No tienes permiso para eliminar archivos subidos por otro usuario.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             header('Location: index.php?controlador=Archivo&accion=verTareaArchivos&id=' . (int) $archivo['tarea_id'] . '&error=' . urlencode('No tienes permiso para eliminar archivos subidos por otro usuario.'));
             exit;
         }
@@ -433,12 +466,12 @@ class ArchivoController {
         $this->conexion->iniciarTransaccion();
         try {
             if (!$this->archivoModel->eliminarPorId($id)) {
-                throw new RuntimeException('No se pudo eliminar el registro del archivo.');
+                throw new RuntimeException('No se pudo eliminar el registro del archivo en la base de datos.');
             }
             if (is_file($ruta)) {
-                unlink($ruta);
+                @unlink($ruta);
             }
-            $this->historialModel->registrar($tarea_id, $_SESSION['usuario_id'], 'archivo_eliminado', 'Archivo eliminado: ' . $archivo['nombre_original'], $id, $archivo['nombre_original']);
+            $this->historialModel->registrar($tarea_id, $_SESSION['usuario_id'], 'archivo_eliminado', 'Archivo eliminado: ' . $archivo['nombre_original'], null, $archivo['nombre_original']);
 
             $estadoCalculado = $this->tareaModel->actualizarProgresoYEstado($tarea_id);
             $this->historialModel->registrar(
@@ -454,12 +487,40 @@ class ArchivoController {
                 "Estado actualizado a '{$estadoCalculado['estado']}'."
             );
             $this->conexion->confirmarTransaccion();
-            header('Location: index.php?controlador=Archivo&accion=verTareaArchivos&id=' . $tarea_id . '&success=Archivo eliminado correctamente.');
+
+            $mensajeExito = 'Archivo eliminado correctamente.';
+            if ($esAjax) {
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode([
+                    'status' => 'success',
+                    'message' => $mensajeExito,
+                    'archivo_id' => (int) $id,
+                    'progreso' => $estadoCalculado['progreso'],
+                    'estado' => $estadoCalculado['estado']
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            $redirectUrl = !empty($_POST['redirect_to']) && strpos($_POST['redirect_to'], 'index.php') !== false
+                ? $_POST['redirect_to']
+                : ('index.php?controlador=Archivo&accion=verTareaArchivos&id=' . $tarea_id . '&success=' . urlencode($mensajeExito));
+
+            header('Location: ' . $redirectUrl);
             exit;
         } catch (Throwable $e) {
             $this->conexion->cancelarTransaccion();
             error_log('Error al eliminar archivo: ' . $e->getMessage());
-            header('Location: index.php?controlador=Archivo&accion=verTareaArchivos&id=' . $tarea_id . '&error=No se pudo eliminar el archivo.');
+            $errorMsg = 'No se pudo eliminar el archivo: ' . $e->getMessage();
+            if ($esAjax) {
+                http_response_code(500);
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => $errorMsg], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $redirectUrl = !empty($_POST['redirect_to']) && strpos($_POST['redirect_to'], 'index.php') !== false
+                ? $_POST['redirect_to']
+                : ('index.php?controlador=Archivo&accion=verTareaArchivos&id=' . $tarea_id . '&error=' . urlencode($errorMsg));
+            header('Location: ' . $redirectUrl);
             exit;
         }
     }
@@ -527,7 +588,7 @@ class ArchivoController {
         }
 
         $rutaOriginal = $archivo['ruta'];
-        $origenExt = strtolower($archivo['extension_original']);
+        $origenExt = strtolower($archivo['extension_original'] ?? pathinfo($archivo['nombre_original'], PATHINFO_EXTENSION));
         if ($origenExt === $formatoDestino) {
             return ['ruta' => $rutaOriginal, 'mime' => $archivo['mime_type'], 'nombre' => $archivo['nombre_original'], 'temporal' => false];
         }
@@ -540,36 +601,62 @@ class ArchivoController {
             }
         }
 
-        $hash = bin2hex(random_bytes(6));
-        $archivoTemporal = $carpeta . '/tmp_' . $hash . '.' . $origenExt;
+        // Cache basado en hash de contenido para respuesta instantánea (0ms) en visitas repetidas
+        $hashContenido = file_exists($rutaOriginal) ? md5_file($rutaOriginal) : bin2hex(random_bytes(8));
+        $rutaDestinoCache = $carpeta . '/preview_' . $hashContenido . '.' . $formatoDestino;
+        $mimeDestino = $formatoDestino === 'pdf' ? 'application/pdf' : ($formatoDestino === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword');
+        $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.' . $formatoDestino;
+
+        if (file_exists($rutaDestinoCache) && filesize($rutaDestinoCache) > 0) {
+            return [
+                'ruta' => $rutaDestinoCache,
+                'mime' => $mimeDestino,
+                'nombre' => $nombreDestino,
+                'temporal' => false
+            ];
+        }
+
+        $archivoTemporal = $carpeta . '/tmp_' . $hashContenido . '.' . $origenExt;
         if (!copy($rutaOriginal, $archivoTemporal)) {
             error_log('No se pudo copiar el archivo de origen al directorio temporal de conversiones.');
             $this->eliminarArchivoTemporal($archivoTemporal);
             return false;
         }
 
-        $soffice = $this->obtenerConvertidor();
-        $rutaDestino = $carpeta . '/' . pathinfo($archivoTemporal, PATHINFO_FILENAME) . '.' . $formatoDestino;
+        $rutaDestino = $rutaDestinoCache;
 
-        if ($soffice) {
-            $comando = '"' . $soffice . '" --headless --nologo --convert-to ' . escapeshellarg($formatoDestino) . ' --outdir ' . escapeshellarg($carpeta) . ' ' . escapeshellarg($archivoTemporal) . ' 2>&1';
-            exec($comando, $salidaComando, $codigoSalida);
-            if ($codigoSalida === 0 && file_exists($rutaDestino)) {
-                $this->eliminarArchivoTemporal($archivoTemporal);
-                $mimeDestino = $formatoDestino === 'pdf' ? 'application/pdf' : ($formatoDestino === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword');
-                $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.' . $formatoDestino;
-                return ['ruta' => $rutaDestino, 'mime' => $mimeDestino, 'nombre' => $nombreDestino, 'temporal' => true];
-            }
-            error_log('La conversión con LibreOffice falló: ' . implode("\n", $salidaComando));
-        }
-
-        // Si LibreOffice no está disponible o falló, y el objetivo es PDF desde Word, usar Word COM en Windows
+        // Prioridad 1 en Windows: Word COM (ExportAsFixedFormat) para 100% fidelidad visual (logos, formas, tablas)
         if ($formatoDestino === 'pdf' && in_array($origenExt, ['docx', 'doc'], true) && PHP_OS_FAMILY === 'Windows') {
             if ($this->convertirDocxAPdfWord($archivoTemporal, $rutaDestino)) {
                 $this->eliminarArchivoTemporal($archivoTemporal);
-                $nombreDestino = preg_replace('/\.[^.]+$/', '', $archivo['nombre_original']) . '.pdf';
-                return ['ruta' => $rutaDestino, 'mime' => 'application/pdf', 'nombre' => $nombreDestino, 'temporal' => true];
+                return [
+                    'ruta' => $rutaDestino,
+                    'mime' => $mimeDestino,
+                    'nombre' => $nombreDestino,
+                    'temporal' => false
+                ];
             }
+        }
+
+        // Prioridad 2: LibreOffice / soffice / unoconv si está instalado
+        $soffice = $this->obtenerConvertidor();
+        if ($soffice) {
+            $comando = '"' . $soffice . '" --headless --nologo --convert-to ' . escapeshellarg($formatoDestino) . ' --outdir ' . escapeshellarg($carpeta) . ' ' . escapeshellarg($archivoTemporal) . ' 2>&1';
+            exec($comando, $salidaComando, $codigoSalida);
+            $rutaDestinoSoffice = $carpeta . '/' . pathinfo($archivoTemporal, PATHINFO_FILENAME) . '.' . $formatoDestino;
+            if ($codigoSalida === 0 && file_exists($rutaDestinoSoffice)) {
+                if ($rutaDestinoSoffice !== $rutaDestino) {
+                    rename($rutaDestinoSoffice, $rutaDestino);
+                }
+                $this->eliminarArchivoTemporal($archivoTemporal);
+                return [
+                    'ruta' => $rutaDestino,
+                    'mime' => $mimeDestino,
+                    'nombre' => $nombreDestino,
+                    'temporal' => false
+                ];
+            }
+            error_log('La conversión con LibreOffice falló: ' . implode("\n", $salidaComando));
         }
 
         $this->eliminarArchivoTemporal($archivoTemporal);
@@ -582,16 +669,19 @@ class ArchivoController {
             return false;
         }
 
+        $origenWin = str_replace('/', '\\', realpath($origen) ?: $origen);
+        $destinoWin = str_replace('/', '\\', $destino);
+
         if (class_exists('COM')) {
             try {
                 $word = new COM('Word.Application');
                 $word->Visible = false;
                 $word->DisplayAlerts = 0;
-                $doc = $word->Documents->Open($origen, false, true);
-                $doc->SaveAs($destino, 17); // 17 = wdFormatPDF
+                $doc = $word->Documents->Open($origenWin, false, true);
+                $doc->ExportAsFixedFormat($destinoWin, 17); // 17 = wdExportFormatPDF
                 $doc->Close(false);
                 $word->Quit();
-                if (file_exists($destino) && filesize($destino) > 0) {
+                if (file_exists($destinoWin) && filesize($destinoWin) > 0) {
                     return true;
                 }
             } catch (Throwable $e) {
@@ -599,16 +689,22 @@ class ArchivoController {
             }
         }
 
-        $psOrigen = str_replace("'", "''", $origen);
-        $psDestino = str_replace("'", "''", $destino);
-        $script = "\$w = New-Object -ComObject Word.Application; \$w.Visible = \$false; \$w.DisplayAlerts = 0; \$d = \$w.Documents.Open('$psOrigen', \$false, \$true); \$d.SaveAs([ref]'$psDestino', [ref]17); \$d.Close(\$false); \$w.Quit(); [System.Runtime.InteropServices.Marshal]::ReleaseComObject(\$w) | Out-Null;";
+        $psOrigen = str_replace("'", "''", $origenWin);
+        $psDestino = str_replace("'", "''", $destinoWin);
+        // ExportAsFixedFormat con wdExportFormatPDF (17) preserva formas, logos, encabezados y tablas con 100% fidelidad
+        $script = "\$w = New-Object -ComObject Word.Application; \$w.Visible = \$false; \$w.DisplayAlerts = 0; \$d = \$w.Documents.Open('$psOrigen', \$false, \$true); \$d.ExportAsFixedFormat('$psDestino', 17); \$d.Close(\$false); \$w.Quit(); [System.Runtime.InteropServices.Marshal]::ReleaseComObject(\$w) | Out-Null;";
         $encodedCommand = base64_encode(mb_convert_encoding($script, 'UTF-16LE', 'UTF-8'));
         $cmd = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' . $encodedCommand;
         exec($cmd, $salida, $codigo);
-        return ($codigo === 0 && file_exists($destino) && filesize($destino) > 0);
+        return ($codigo === 0 && file_exists($destinoWin) && filesize($destinoWin) > 0);
     }
 
     private function obtenerConvertidor() {
+        static $convertidorCache = null;
+        if ($convertidorCache !== null) {
+            return $convertidorCache;
+        }
+
         if (PHP_OS_FAMILY === 'Windows') {
             $rutasWindows = [
                 'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
@@ -616,6 +712,7 @@ class ArchivoController {
             ];
             foreach ($rutasWindows as $ruta) {
                 if (is_file($ruta)) {
+                    $convertidorCache = $ruta;
                     return $ruta;
                 }
             }
@@ -626,9 +723,11 @@ class ArchivoController {
             $comando = PHP_OS_FAMILY === 'Windows' ? 'where ' . $candidato . ' 2>nul' : 'command -v ' . $candidato . ' 2>/dev/null';
             exec($comando, $salida, $codigo);
             if ($codigo === 0 && !empty($salida[0])) {
-                return trim($salida[0]);
+                $convertidorCache = trim($salida[0]);
+                return $convertidorCache;
             }
         }
+        $convertidorCache = false;
         return false;
     }
 }

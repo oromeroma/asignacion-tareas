@@ -43,11 +43,17 @@ class Conexion {
     }
 
     public function iniciarTransaccion() {
-        return $this->conexion->beginTransaction();
+        if (!$this->conexion->inTransaction()) {
+            return $this->conexion->beginTransaction();
+        }
+        return true;
     }
 
     public function confirmarTransaccion() {
-        return $this->conexion->commit();
+        if ($this->conexion->inTransaction()) {
+            return $this->conexion->commit();
+        }
+        return true;
     }
 
     public function cancelarTransaccion() {

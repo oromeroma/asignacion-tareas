@@ -17,8 +17,9 @@
             </div>
         </div>
 
+        <div id="alerta-formulario" class="alert d-none mb-3" role="alert" data-alert-container></div>
         <?php if (!empty($error)): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger mb-3"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <form action="index.php?controlador=Tarea&accion=guardarEdicionGerente" method="POST" id="formEditarTarea" class="needs-validation" enctype="multipart/form-data" data-file-upload-form novalidate>
@@ -36,20 +37,25 @@
             <div class="row g-3 mb-3">
                 <div class="col-md-6">
                     <label for="fecha_entrega" class="form-label">Fecha de Entrega</label>
-                    <input type="date" class="form-control" id="fecha_entrega" name="fecha_entrega" required value="<?= htmlspecialchars(date('Y-m-d', strtotime($tarea['fecha_entrega']))) ?>">
+                    <input type="date" class="form-control" id="fecha_entrega" name="fecha_entrega" required
+                        value="<?= htmlspecialchars(date('Y-m-d', strtotime($tarea['fecha_entrega']))) ?>"
+                        data-fecha-original="<?= htmlspecialchars(date('Y-m-d', strtotime($tarea['fecha_entrega']))) ?>">
                 </div>
                 <div class="col-md-6">
                     <label for="hora_entrega" class="form-label">Hora de Entrega</label>
-                    <input type="time" class="form-control" id="hora_entrega" name="hora_entrega" required step="60" value="<?= htmlspecialchars(date('H:i', strtotime($tarea['fecha_entrega']))) ?>">
+                    <input type="time" class="form-control" id="hora_entrega" name="hora_entrega" required step="60"
+                        value="<?= htmlspecialchars(date('H:i', strtotime($tarea['fecha_entrega']))) ?>"
+                        data-hora-original="<?= htmlspecialchars(date('H:i', strtotime($tarea['fecha_entrega']))) ?>">
                 </div>
             </div>
             <div class="mb-3">
                 <label for="requisitos_archivos" class="form-label">Archivos requeridos para completar la tarea (uno por línea)</label>
                 <textarea class="form-control" id="requisitos_archivos" name="requisitos_archivos" rows="4" placeholder="Ejemplo: Informe Word&#10;Informe PDF&#10;Evidencias"><?php
                     if (!empty($requisitosActuales)) {
-                        foreach ($requisitosActuales as $requisito) {
-                            echo htmlspecialchars($requisito['nombre']) . PHP_EOL;
-                        }
+                        $nombresReq = array_map(function ($r) {
+                            return trim($r['nombre']);
+                        }, $requisitosActuales);
+                        echo htmlspecialchars(implode("\n", $nombresReq), ENT_QUOTES, 'UTF-8');
                     }
                 ?></textarea>
                 <div class="form-text">Si este campo queda vacío, la tarea se considera sin requisitos de archivo y se marcará como completada automáticamente.</div>
@@ -87,7 +93,7 @@
             <div class="mb-3">
                 <label for="archivos_tarea" class="form-label">Agregar archivos a la tarea</label>
                 <input type="file" class="form-control" id="archivos_tarea" name="archivos[]" multiple data-file-upload-input accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/gif,image/webp">
-                <div class="form-text">Puedes añadir archivos nuevos sin salir del formulario.</div>
+                <div class="form-text">Puedes añadir archivos nuevos sin salir del formulario. Los archivos existentes se conservan a menos que los elimines explícitamente.</div>
                 <div class="alert alert-danger d-none" role="alert" data-file-upload-error></div>
                 <div class="mb-3 small text-muted" role="status" aria-live="polite" data-file-upload-status>Selecciona uno o más archivos para revisarlos antes de subirlos.</div>
             </div>
@@ -120,21 +126,26 @@
             </div>
 
             <?php if (!empty($archivosActuales)): ?>
-            <div class="card mb-3">
+            <div class="card mb-3" id="seccion-archivos-asociados">
                 <div class="card-body">
                     <h5 class="card-title">Archivos actualmente asociados</h5>
-                    <div class="list-group list-group-flush">
+                    <div class="list-group list-group-flush" id="lista-archivos-asociados">
                         <?php foreach ($archivosActuales as $archivoActual): ?>
-                            <div class="list-group-item d-flex justify-content-between align-items-center gap-3">
+                            <div class="list-group-item d-flex justify-content-between align-items-center gap-3" id="archivo-item-<?= (int) $archivoActual['id'] ?>">
                                 <div>
                                     <div class="fw-semibold"><?= htmlspecialchars($archivoActual['nombre_original']) ?></div>
                                     <small class="text-muted"><?= htmlspecialchars(strtoupper($archivoActual['extension_original'])) ?> · <?= htmlspecialchars(number_format($archivoActual['tamano'] / 1024, 2)) ?> KB</small>
                                 </div>
-                                <form action="index.php?controlador=Archivo&accion=eliminarArchivo" method="POST" class="d-inline" onsubmit="return confirm('¿Deseas eliminar este archivo?');">
-                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(Seguridad::tokenCSRF(), ENT_QUOTES, 'UTF-8') ?>">
-                                    <input type="hidden" name="id" value="<?= (int) $archivoActual['id'] ?>">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Eliminar</button>
-                                </form>
+                                <div class="d-flex align-items-center gap-2">
+                                    <a href="index.php?controlador=Archivo&accion=verArchivo&id=<?= (int) $archivoActual['id'] ?>" class="btn btn-sm btn-outline-primary" target="_blank">Ver</a>
+                                    <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar-archivo-tarea"
+                                        data-id="<?= (int) $archivoActual['id'] ?>"
+                                        data-nombre="<?= htmlspecialchars($archivoActual['nombre_original'], ENT_QUOTES, 'UTF-8') ?>"
+                                        data-csrf="<?= htmlspecialchars(Seguridad::tokenCSRF(), ENT_QUOTES, 'UTF-8') ?>"
+                                        data-tarea-id="<?= (int) $tarea['id'] ?>">
+                                        Eliminar
+                                    </button>
+                                </div>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -143,15 +154,25 @@
             <?php endif; ?>
 
             <div class="form-actions">
-                <button type="submit" class="btn btn-primary">Actualizar Tarea</button>
+                <button type="submit" id="btnActualizarTarea" class="btn btn-primary">Actualizar Tarea</button>
                 <a href="index.php?controlador=Tarea&accion=panelGerente" class="btn btn-secondary">Cancelar</a>
             </div>
         </form>
-        <script src="assets/js/vendor/jszip.min.js"></script>
-        <script src="assets/js/vendor/docx-preview.min.js"></script>
-        <script src="assets/js/validar.js?v=4"></script>
-        <script src="assets/js/previsualizar-archivos.js?v=3"></script>
+
+        <?php if (!empty($archivosActuales)): ?>
+            <?php foreach ($archivosActuales as $archivoActual): ?>
+                <form id="formEliminarArchivo_<?= (int) $archivoActual['id'] ?>" action="index.php?controlador=Archivo&accion=eliminarArchivo" method="POST" class="d-none">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(Seguridad::tokenCSRF(), ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="id" value="<?= (int) $archivoActual['id'] ?>">
+                    <input type="hidden" name="redirect_to" value="index.php?controlador=Tarea&accion=editarTarea&id=<?= (int) $tarea['id'] ?>">
+                </form>
+            <?php endforeach; ?>
+        <?php endif; ?>
+
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+        <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+        <script src="assets/js/previsualizar-archivos.js?v=7"></script>
+        <script src="assets/js/validar.js?v=7"></script>
     </div>
 </body>
 </html>

@@ -11,7 +11,12 @@ class Tarea {
     }
 
     public function obtenerTareas($usuario_id = null, $area_id = null) {
-        $sql = "SELECT t.*, u.nombre as nombre_empleado, a.nombre as area
+        $sql = "SELECT t.*, 
+                       u.nombre AS usuario_nombre, 
+                       u.nombre AS nombre_empleado, 
+                       u.rol AS usuario_rol,
+                       a.nombre AS area_nombre, 
+                       a.nombre AS area
             FROM $this->tabla t
             LEFT JOIN usuarios u ON t.usuario_id = u.id
             LEFT JOIN areas a ON t.area_id = a.id
@@ -37,7 +42,17 @@ class Tarea {
     }
 
     public function obtenerPorId($id) {
-        $sql = "SELECT * FROM $this->tabla WHERE id = :id LIMIT 1";
+        $sql = "SELECT t.*, 
+                       u.nombre AS usuario_nombre, 
+                       u.nombre AS nombre_empleado, 
+                       u.rol AS usuario_rol,
+                       a.nombre AS area_nombre, 
+                       a.nombre AS area
+                FROM $this->tabla t
+                LEFT JOIN usuarios u ON t.usuario_id = u.id
+                LEFT JOIN areas a ON t.area_id = a.id
+                WHERE t.id = :id 
+                LIMIT 1";
         $stmt = $this->db->prepare($sql);
         $stmt->execute(['id' => $id]);
         return $stmt->fetch();

@@ -36,6 +36,13 @@ class Seguridad {
 
         if (!$tokenSesion || !$token || !hash_equals($tokenSesion, $token)) {
             http_response_code(403);
+            if ((!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+                || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
+                || (isset($_POST['ajax']) && $_POST['ajax'] === '1')) {
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(['status' => 'error', 'message' => 'Token de seguridad inválido o sesión expirada.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             exit('Solicitud no válida.');
         }
     }

@@ -73,7 +73,7 @@ class Archivo {
         return (int) ($fila['total'] ?? 0);
     }
 
-    public function obtenerDirectorioAlmacenamiento(): string {
+    public static function obtenerDirectorioAlmacenamiento(): string {
         $rutaBase = dirname(__DIR__, 2) . '/storage/tareas';
         if (!is_dir($rutaBase) && !mkdir($rutaBase, 0775, true) && !is_dir($rutaBase)) {
             throw new RuntimeException('No se pudo preparar el almacenamiento de archivos.');
@@ -196,7 +196,11 @@ class Archivo {
         $rutaArchivo = $rutaBase . '/' . $nombreGuardado;
 
         if (!move_uploaded_file($tmpName, $rutaArchivo)) {
-            throw new RuntimeException('No se pudo guardar el archivo en el almacenamiento seguro: ' . $nombreOriginal);
+            if (!is_uploaded_file($tmpName) && @copy($tmpName, $rutaArchivo)) {
+                // Fallback para pruebas automatizadas o ejecución CLI
+            } else {
+                throw new RuntimeException('No se pudo guardar el archivo en el almacenamiento seguro: ' . $nombreOriginal);
+            }
         }
 
         return [
